@@ -1,0 +1,134 @@
+import React, { createContext,  useContext,  useEffect,  useState } from 'react'
+import { useSearchParams } from 'react-router-dom';
+const AuthContext = createContext(null);
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState();
+  const [errorLogged, setErrorLogged] = useState(false);
+  const [isLogged, setIsLogged] = useState(!!localStorage.getItem("token"));
+  const [registerSuccess, setRegisterSuccess] = useState(false);
+  const [errorRegister, setErrorRegister] = useState(false);
+  const [tokenTemp, setTokenTemp] = useState(null);
+  const [emailSend, setEmailSend] = useState('');
+  const [searchParams] = useSearchParams();
+    const logout = () => {
+      localStorage.removeItem("token");
+      setIsLogged(false);
+      setUser(null);
+  }
+
+  useEffect(() => {
+    setTokenTemp(searchParams.get("token"));
+  }, [searchParams]);
+  const sendEmailRegister = async ({ email }) => {
+    const respEmail = await fetch(`http://localhost:8085/auth/register-sendEmail`, {
+          method: "POST",
+          headers: {
+        "Content-Type": "application/json"
+          },
+          body: JSON.stringify({email})
+    })
+    const msg = await respEmail.text();
+    if (respEmail.ok) { 
+      setEmailSend(msg);
+      setTimeout(() => {
+        setEmailSend('');
+      }, 3000);
+    }
+    if (!respEmail.ok) {
+      setEmailSend(msg);
+    }
+  }
+    const LoginRegister = async ({ type, email, password }) => {
+      if (type == "login") {
+        const resLogin = await fetch(`http://localhost:8085/auth/login`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ email, password })
+        });
+        if (!resLogin.ok) {
+          setErrorLogged(true);
+          setTimeout(() => {
+            setErrorLogged(false);
+          }, 3000);
+          return;
+        }
+        const data = await resLogin.json();
+        localStorage.setItem("token", data.token);
+        setIsLogged(true);
+      }
+      if(type=="register"){
+         if (tokenTemp) {
+          const res = await fetch(`http://localhost:8085/auth/register`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ tokenTemp, email, password })
+          });
+               const msg = await res.text();
+          if (!res.ok) {
+            setRegisterSuccess(false);
+            setErrorRegister(msg);
+            setTimeout(() => {
+              setErrorRegister('');
+            }, 3000);
+            return;
+          }
+          setRegisterSuccess(true);
+        }
+      }
+    }
+  const buttonLogin = async (type, email, password) => {
+    if (!password) {
+      await sendEmailRegister({email:email})
+    }
+    if (!isLogged) {
+      if (type) {
+        await LoginRegister({
+          type: type,
+          email: email,
+          password: password,
+        })
+      }
+    } else {
+      console.log("You already logged it");
+    }
+  }
+  const fetchUser = async () => { 
+    const token = localStorage.getItem("token");
+    if(!token){return}
+    const res = await fetch("http://localhost:8085/user/data", {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    });
+    if (!res.ok) {
+      logout(); return;
+    }
+    const data = await res.json();
+    setUser(data);
+  };
+  useEffect(() => {
+    if(isLogged)
+    fetchUser();
+  
+  }, [isLogged])
+    return (
+      <AuthContext.Provider value={{ isLogged, user, buttonLogin, logout, errorLogged, registerSuccess, setRegisterSuccess, errorRegister, emailSend}}>
+        {children}
+      </AuthContext.Provider>
+    );
+  };
+
+export const useAuth = () => {
+  const context = useContext(AuthContext); 
+
+  if (!context) {
+    throw new Error("useAuth error");
+  }
+
+  return context;
+};
